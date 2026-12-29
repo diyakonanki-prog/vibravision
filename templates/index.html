@@ -1,1 +1,16 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VibraVision</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head><body><main class="shell"><header><p class="eyebrow">ACCESSIBLE LEARNING PROTOTYPE</p><h1>VibraVision</h1><p class="intro">Explore educational diagrams through spoken explanations and simple phone vibration cues.</p></header><section class="panel"><h2>1. Upload a diagram</h2><label class="upload" for="imageInput"><span class="upload-icon">＋</span><span><strong>Choose an image</strong><br><small>PNG, JPG or WEBP · up to 8 MB</small></span></label><input id="imageInput" type="file" accept="image/*"><div id="previewWrap" hidden><img id="preview" alt="Preview of selected diagram"><p id="fileName" class="muted"></p></div><button id="analyzeBtn" class="primary" disabled>Analyze diagram</button><p id="status" role="status" aria-live="polite" class="status"></p></section><section class="panel" id="results" hidden><h2>2. Explore the diagram</h2><p id="summary" class="summary"></p><p id="caution" class="muted"></p><div id="components" class="components"></div><p class="notice">AI-generated descriptions may be inaccurate. This prototype is a learning aid, not a substitute for verified accessible educational materials.</p></section><footer>VibraVision · Round 2 prototype</footer></main><script src="{{ url_for('static', filename='app.js') }}"></script></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VibraVision</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head><body><main class="shell"><header><p class="eyebrow">ACCESSIBLE LEARNING PROTOTYPE</p><h1>VibraVision</h1><p class="intro">Explore educational diagrams through spoken explanations and simple phone vibration cues.</p></header><section class="panel"><h2>1. Upload a diagram</h2><label class="upload" for="imageInput"><span class="upload-icon">＋</span><span><strong>Choose an image</strong><br><small>PNG, JPG or WEBP · up to 8 MB</small></span></label><input id="imageInput" type="file" accept="image/*"><div id="previewWrap" hidden><img id="preview" alt="Preview of selected diagram"><p id="fileName" class="muted"></p></div><button id="analyzeBtn" class="primary" disabled>Analyze diagram</button><p id="status" role="status" aria-live="polite" class="status"></p></section><section class="panel" id="voicePanel">
+  <h2>Voice navigation</h2>
+  <p>Use your voice to navigate VibraVision, upload diagrams, and explore their components.</p>
+
+  <button id="voiceBtn" class="primary" type="button">
+    Start voice navigation
+  </button>
+
+  <button id="stopVoiceBtn" class="secondary" type="button">
+    Stop listening
+  </button>
+
+  <p id="voiceStatus" role="status" aria-live="polite">
+    Voice navigation is ready.
+  </p>
+</section><section class="panel" id="results" hidden><h2>2. Explore the diagram</h2><p id="summary" class="summary"></p><p id="caution" class="muted"></p><div id="components" class="components"></div><p class="notice">AI-generated descriptions may be inaccurate. This prototype is a learning aid, not a substitute for verified accessible educational materials.</p></section><footer>VibraVision · Round 2 prototype</footer></main><script src="{{ url_for('static', filename='app.js') }}"></script></body></html>
