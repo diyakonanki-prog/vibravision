@@ -2,8 +2,11 @@
 import os
 import base64
 import json
+from dotenv import load_dotenv
 from flask import Flask, render_template, request, jsonify
 import requests
+
+load_dotenv()
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 8 * 1024 * 1024
@@ -11,11 +14,6 @@ app.config['MAX_CONTENT_LENGTH'] = 8 * 1024 * 1024
 API_KEY = os.getenv('GEMINI_API_KEY', '')
 MODEL = os.getenv('GEMINI_MODEL', 'gemini-3.5-flash-lite')
 
-# Separate model for image generation
-IMAGE_MODEL = os.getenv(
-    'GEMINI_IMAGE_MODEL',
-    'gemini-3.1-flash-image'
-)
 
 
 @app.get('/')
@@ -23,187 +21,139 @@ def index():
     return render_template('index.html')
 
 
-# ==========================================
-# ANALYSE AN UPLOADED DIAGRAM
-# ==========================================
-
 @app.post('/api/analyze')
 def analyze():
-
     if not API_KEY:
-        return jsonify(error='API key is not configured.'), 503
+        return jsonify(error='The AI service is not configured. Please contact the project team.'), 503
 
     image = request.files.get('image')
-
     if not image or not image.filename:
         return jsonify(error='Please choose an image first.'), 400
 
     mime = image.mimetype or 'image/png'
-
     if not mime.startswith('image/'):
         return jsonify(error='Please upload an image file.'), 400
 
     raw = image.read()
-
     if not raw:
         return jsonify(error='The selected image is empty.'), 400
 
-    prompt = '''
-    Analyze this educational diagram for an accessibility prototype.
+    prompt = '''Analyze this educational diagram for an accessibility learning prototype.
+Return ONLY valid JSON with this structure:
+{
+  "diagram_summary": "brief plain-language summary",
+  "components": [
+    {"name": "component name", "position": "simple relative position if discernible", "function": "short educational explanation", "haptic": "one of short, double, long, pulse"}
+  ],
+  "caution": "mention uncertainty in labels or positions"
+}
+Use at most 8 components. Do not invent details that are not visible. If text is unclear, say so.'''
 
-    Return ONLY valid JSON with this structure:
-    {
-      "diagram_summary": "brief plain-language summary",
-      "components": [
-        {
-          "name": "component name",
-          "position": "simple relative position if discernible",
-          "function": "short educational explanation",
-          "haptic": "one of short, double, long, pulse"
-        }
-      ],
-      "caution": "mention uncertainty in labels or positions"
-    }
-
-    Use at most 8 components.
-    Do not invent details that are not visible.
-    '''
-
-    url = (
-        f'https://generativelanguage.googleapis.com/'
-        f'v1beta/models/{MODEL}:generateContent?key={API_KEY}'
-    )
-
+    url = f'https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={API_KEY}'
     payload = {
-        'contents': [{
-            'parts': [
-                {'text': prompt},
-                {
-                    'inline_data': {
-                        'mime_type': mime,
-                        'data': base64.b64encode(raw).decode()
-                    }
-                }
-            ]
-        }],
-        'generationConfig': {
-            'responseMimeType': 'application/json'
-        }
+        'contents': [{'parts': [
+            {'text': prompt},
+            {'inline_data': {'mime_type': mime, 'data': base64.b64encode(raw).decode('ascii')}}
+        ]}],
+        'generationConfig': {'responseMimeType': 'application/json'}
     }
 
     try:
-        r = requests.post(url, json=payload, timeout=60)
-        r.raise_for_status()
-
-        data = r.json()
-        result = json.loads(
-            data['candidates'][0]['content']['parts'][0]['text']
-        )
-
+        response = requests.post(url, json=payload, timeout=60)
+        response.raise_for_status()
+        result_text = response.json()['candidates'][0]['content']['parts'][0]['text']
+        result = json.loads(result_text)
         if not isinstance(result.get('components'), list):
             raise ValueError('Invalid component data')
-
         return jsonify(result)
-
     except requests.HTTPError:
-        print('Gemini analysis error:', r.status_code, r.text[:2000])
-        return jsonify(error='Gemini analysis failed. Check terminal.'), 502
+        print('Gemini analysis error:', response.status_code, response.text[:2000])
+        return jsonify(error='Diagram analysis failed. Please try again later.'), 502
+    except (KeyError, ValueError, json.JSONDecodeError) as exc:
+        print('Analysis response error:', repr(exc))
+        return jsonify(error='The AI returned an unexpected analysis. Please try another image.'), 502
+    except requests.RequestException as exc:
+        print('Analysis request error:', repr(exc))
+        return jsonify(error='Could not reach the AI service. Check your connection and try again.'), 502
 
-    except Exception as e:
-        print('Analysis error:', repr(e))
-        return jsonify(error='Unexpected analysis error.'), 502
 
-
-# ==========================================
-# GENERATE AN EDUCATIONAL DIAGRAM
-# ==========================================
-
-@app.post('/api/generate')
-def generate():
-
+@app.post('/api/assistant')
+def assistant():
     if not API_KEY:
-        return jsonify(error='API key is not configured.'), 503
+        return jsonify(error='The AI service is not configured. Please contact the project team.'), 503
 
     body = request.get_json(silent=True) or {}
-    topic = str(body.get('topic', '')).strip()
+    messages = body.get('messages', [])
+    diagram = body.get('diagram') or {}
 
-    if not topic:
-        return jsonify(error='Please provide a diagram topic.'), 400
+    if not isinstance(messages, list) or not messages:
+        return jsonify(error='Please enter a message.'), 400
 
-    if len(topic) > 300:
-        return jsonify(error='Please keep the topic under 300 characters.'), 400
+    # Accept only a short, plain-text conversation history from the browser.
+    safe_messages = []
+    for item in messages[-10:]:
+        if not isinstance(item, dict) or item.get('role') not in ('user', 'assistant'):
+            continue
+        content = str(item.get('content', '')).strip()[:2000]
+        if content:
+            safe_messages.append({'role': 'user' if item['role'] == 'user' else 'model', 'parts': [{'text': content}]})
 
-    prompt = f'''
-    Create a clear educational STEM diagram about: {topic}.
+    if not safe_messages or safe_messages[-1]['role'] != 'user':
+        return jsonify(error='Please send a new question.'), 400
 
-    Requirements:
-    - Use a clean, uncluttered layout.
-    - Use a plain, high-contrast background.
-    - Show the important parts clearly.
-    - Use simple labels where appropriate.
-    - Make it suitable for students learning the topic.
-    - Do not add decorative or unrelated objects.
-    '''
+    diagram_summary = str(diagram.get('diagram_summary', ''))[:1500]
+    components = diagram.get('components', [])
+    if not isinstance(components, list):
+        components = []
+    safe_components = []
+    for component in components[:8]:
+        if isinstance(component, dict):
+            safe_components.append({
+                'name': str(component.get('name', ''))[:120],
+                'position': str(component.get('position', ''))[:200],
+                'function': str(component.get('function', ''))[:500]
+            })
 
-    url = (
-        f'https://generativelanguage.googleapis.com/'
-        f'v1beta/models/{IMAGE_MODEL}:generateContent?key={API_KEY}'
-    )
+    system_prompt = f'''You are the VibraVision AI Accessibility Companion, helping blind and low-vision learners use an educational diagram learning website.
 
+Your responsibilities:
+- Be welcoming, calm, concise, and clear. Use plain language and describe visual information in a useful sequence.
+- Help the learner understand how to upload an image, start analysis, explore components, and use the controls.
+- Answer questions about the current diagram using only the supplied analysis. Do not invent labels, positions, or details. If the analysis does not contain the answer, say what is unknown.
+- Explain STEM concepts at the learner's requested level. Offer a simpler explanation when asked.
+- Never claim you have opened a file picker, uploaded a file, started analysis, or changed a setting. The website controls handle those actions.
+- If the user wants to upload a diagram, tell them to use the clearly labelled Choose an image button; the device's own accessible file picker will open.
+- If they want analysis, explain they can say “analyse this diagram” or activate the Analyse diagram button. The site asks for confirmation before starting analysis.
+- Do not claim that vibration reproduces a diagram. Haptics are only supplementary cues.
+- Do not give medical advice. If a diagram is unclear, encourage checking it against trusted learning materials.
+
+Current diagram analysis:
+Summary: {diagram_summary or 'No diagram has been analysed yet.'}
+Components: {json.dumps(safe_components, ensure_ascii=False)}'''
+
+    contents = [{'role': 'user', 'parts': [{'text': system_prompt}]}] + safe_messages
+    url = f'https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={API_KEY}'
     payload = {
-        'contents': [{
-            'parts': [{'text': prompt}]
-        }],
-        'generationConfig': {
-            'responseModalities': ['IMAGE'],
-            'imageConfig': {
-                'imageSize': '1K'
-            }
-        }
+        'contents': contents,
+        'generationConfig': {'temperature': 0.4, 'maxOutputTokens': 500}
     }
 
     try:
-        r = requests.post(url, json=payload, timeout=120)
-        r.raise_for_status()
-
-        data = r.json()
-
-        parts = data['candidates'][0]['content']['parts']
-
-        for part in parts:
-            image_data = part.get('inlineData') or part.get('inline_data')
-
-            if image_data and image_data.get('data'):
-                mime = image_data.get('mimeType') or image_data.get('mime_type') or 'image/png'
-
-                return jsonify({
-                    'image': (
-                        f"data:{mime};base64,{image_data['data']}"
-                    ),
-                    'topic': topic
-                })
-
-        return jsonify(
-            error='The model did not return an image. Please try again.'
-        ), 502
-
+        response = requests.post(url, json=payload, timeout=45)
+        response.raise_for_status()
+        data = response.json()
+        answer = data['candidates'][0]['content']['parts'][0]['text'].strip()
+        return jsonify(reply=answer)
     except requests.HTTPError:
-        print('Gemini image error:', r.status_code, r.text[:2000])
-        return jsonify(
-            error='Image generation failed. Check terminal.'
-        ), 502
-
-    except Exception as e:
-        print('Image generation error:', repr(e))
-        return jsonify(
-            error='Unexpected image generation error.'
-        ), 502
+        print('Gemini assistant error:', response.status_code, response.text[:2000])
+        return jsonify(error='The assistant could not respond just now. Please try again.'), 502
+    except (KeyError, IndexError, TypeError) as exc:
+        print('Assistant response error:', repr(exc))
+        return jsonify(error='The assistant returned an unexpected response. Please try again.'), 502
+    except requests.RequestException as exc:
+        print('Assistant request error:', repr(exc))
+        return jsonify(error='Could not reach the AI service. Check your connection and try again.'), 502
 
 
 if __name__ == '__main__':
-    app.run(
-        host='0.0.0.0',
-        debug=True,
-        use_reloader=False,
-        port=5001
-    )
+    app.run(host='0.0.0.0', debug=True, use_reloader=False, port=5001)
